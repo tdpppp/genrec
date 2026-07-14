@@ -9,6 +9,8 @@ Pipeline:
 """
 
 import os
+from collections import Counter, defaultdict
+
 import gin
 import torch
 import wandb
@@ -21,7 +23,7 @@ from torch.optim import Adam
 from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 from torch.utils.data import DataLoader
 from tqdm import tqdm
-from typing import List, Dict
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 
 def t5_collate(
@@ -67,12 +69,14 @@ def t5_collate(
 
     labels = torch.tensor(label_list, dtype=torch.long)
     raw_targets = torch.tensor([s.target_ids for s in batch], dtype=torch.long)
+    target_item_ids = torch.tensor([s.target_item_id for s in batch], dtype=torch.long)
 
     return {
         'input_ids': input_ids,
         'attention_mask': attention_mask,
         'labels': labels,
         'raw_targets': raw_targets,
+        'target_item_ids': target_item_ids,
     }
 
 
@@ -93,6 +97,87 @@ def ndcg_at_k(pos_index, k):
     dcg = 1.0 / torch.log2(ranks + 1)
     dcg = torch.where(pos_index, dcg, torch.tensor(0.0))
     return dcg[:, :k].sum(dim=1).mean().item()
+
+
+def offset_semantic_id(sem_id: Sequence[int], codebook_size: int) -> Tuple[int, ...]:
+    """Convert a raw semantic ID to the flat, position-offset token format."""
+    return tuple(
+        int(code) + codebook_idx * codebook_size + 1 for codebook_idx, code in enumerate(sem_id)
+    )
+
+
+def build_sid_to_items(
+    sem_ids_list: Sequence[Sequence[int]], codebook_size: int
+) -> Dict[Tuple[int, ...], Tuple[int, ...]]:
+    """Build an offset-encoded SID -> catalog item ids reverse mapping."""
+    sid_to_items = defaultdict(list)
+    for item_id, sem_id in enumerate(sem_ids_list):
+        sid_to_items[offset_semantic_id(sem_id, codebook_size)].append(item_id)
+    return {sid: tuple(items) for sid, items in sid_to_items.items()}
+
+
+def build_train_popularity_tie_break(
+    sid_to_items: Mapping[Tuple[int, ...], Sequence[int]],
+    train_samples: Sequence[Mapping[str, object]],
+) -> Dict[Tuple[int, ...], int]:
+    """Choose one item per SID using train-target frequency only."""
+    item_counts = Counter(int(sample["target"]) for sample in train_samples)
+    return {
+        sid: max(items, key=lambda item_id: (item_counts[item_id], -item_id))
+        for sid, items in sid_to_items.items()
+        if items
+    }
+
+
+def _first_match_only(match: torch.Tensor) -> torch.Tensor:
+    """Keep only the first true value in each row."""
+    first_match_mask = match.int().cumsum(dim=1) == 1
+    return match & first_match_mask
+
+
+def calculate_item_pos_indices(
+    preds: torch.Tensor,
+    target_item_ids: torch.Tensor,
+    sid_to_items: Mapping[Tuple[int, ...], Sequence[int]],
+    tie_break_items: Optional[Mapping[Tuple[int, ...], int]] = None,
+) -> Dict[str, torch.Tensor]:
+    """Calculate upper-bound, unique-only, and optional strict item hits."""
+    batch_size, beam_size, _ = preds.shape
+    upper = torch.zeros(batch_size, beam_size, dtype=torch.bool)
+    unique = torch.zeros_like(upper)
+    strict = torch.zeros_like(upper) if tie_break_items is not None else None
+
+    pred_rows = preds.tolist()
+    targets = target_item_ids.tolist()
+    for batch_idx, target_item_id in enumerate(targets):
+        if target_item_id < 0:
+            raise ValueError("collision-aware evaluation requires SeqData.target_item_id")
+        for beam_idx, pred in enumerate(pred_rows[batch_idx]):
+            sid = tuple(int(token) for token in pred)
+            candidate_items = sid_to_items.get(sid, ())
+            upper[batch_idx, beam_idx] = target_item_id in candidate_items
+            unique[batch_idx, beam_idx] = (
+                len(candidate_items) == 1 and candidate_items[0] == target_item_id
+            )
+            if strict is not None:
+                strict[batch_idx, beam_idx] = tie_break_items.get(sid) == target_item_id
+
+    indices = {
+        "ItemUpper": _first_match_only(upper),
+        "ItemUnique": _first_match_only(unique),
+    }
+    if strict is not None:
+        indices["ItemStrict"] = _first_match_only(strict)
+    return indices
+
+
+def metric_sums_at_k(pos_index: torch.Tensor, k: int) -> Tuple[float, float]:
+    """Return sample-level Recall and NDCG sums for exact weighted averaging."""
+    recall_sum = pos_index[:, :k].sum().item()
+    ranks = torch.arange(1, k + 1, dtype=torch.float32)
+    discounts = 1.0 / torch.log2(ranks + 1)
+    ndcg_sum = (pos_index[:, :k].float() * discounts).sum().item()
+    return float(recall_sum), float(ndcg_sum)
 
 
 @gin.configurable
@@ -130,6 +215,10 @@ def train(
     early_stop_patience=10,
     eval_test_every_epoch=2,
     eval_valid_every_n_epochs=1,
+    collision_aware_eval=False,
+    collision_tie_break="none",  # "none" or "train_popularity"
+    eval_only=False,
+    pretrained_tiger_path=None,
 ):
     logger = setup_logger(save_dir_root, name="tiger")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -194,10 +283,32 @@ def train(
         num_workers=4, pin_memory=True, collate_fn=collate_fn,
     )
 
+    sid_to_items = None
+    tie_break_items = None
+    if collision_aware_eval:
+        if not hasattr(valid_dataset, "sem_ids_list"):
+            raise ValueError("collision-aware evaluation requires dataset.sem_ids_list")
+        sid_to_items = build_sid_to_items(valid_dataset.sem_ids_list, codebook_size)
+        if collision_tie_break == "train_popularity":
+            if not hasattr(train_dataset, "samples"):
+                raise ValueError("train_popularity tie-break requires dataset.samples")
+            tie_break_items = build_train_popularity_tie_break(sid_to_items, train_dataset.samples)
+        elif collision_tie_break != "none":
+            raise ValueError("collision_tie_break must be 'none' or 'train_popularity'")
+
     logger.info(f"Train: {len(train_loader)} batches, Valid: {len(valid_loader)}, Test: {len(test_loader)}")
 
     # Model
     model = Tiger(model_config).to(device)
+    if pretrained_tiger_path is not None:
+        state = torch.load(pretrained_tiger_path, map_location=device, weights_only=False)
+        if isinstance(state, dict) and "model" in state:
+            state = state["model"]
+        model.load_state_dict(state)
+        logger.info(f"Loaded TIGER checkpoint: {pretrained_tiger_path}")
+    elif eval_only:
+        raise ValueError("eval_only=True requires pretrained_tiger_path")
+
     total_params, emb_params = model.num_parameters
     logger.info(f"Device: {device}, Params: {total_params:,} (emb: {emb_params:,})")
 
@@ -227,6 +338,8 @@ def train(
         model.eval()
         all_recalls = {5: [], 10: []}
         all_ndcgs = {5: [], 10: []}
+        aware_metric_sums = defaultdict(lambda: defaultdict(float))
+        aware_sample_count = 0
 
         with torch.no_grad(), torch.amp.autocast('cuda', dtype=torch.bfloat16):
             for batch in tqdm(loader, desc=desc):
@@ -250,12 +363,45 @@ def train(
                     all_recalls[k].append(recall_at_k(pos_index, k))
                     all_ndcgs[k].append(ndcg_at_k(pos_index, k))
 
+                if collision_aware_eval:
+                    target_item_ids = batch["target_item_ids"]
+                    pos_indices = {"SID": pos_index}
+                    pos_indices.update(
+                        calculate_item_pos_indices(
+                            preds,
+                            target_item_ids,
+                            sid_to_items,
+                            tie_break_items,
+                        )
+                    )
+                    for metric_name, metric_pos_index in pos_indices.items():
+                        for k in [5, 10]:
+                            recall_sum, ndcg_sum = metric_sums_at_k(metric_pos_index, k)
+                            aware_metric_sums[metric_name][f"Recall@{k}"] += recall_sum
+                            aware_metric_sums[metric_name][f"NDCG@{k}"] += ndcg_sum
+                    aware_sample_count += B_cur
+
         metrics = {}
         for k in [5, 10]:
             metrics[f'Recall@{k}'] = sum(all_recalls[k]) / len(all_recalls[k])
             metrics[f'NDCG@{k}'] = sum(all_ndcgs[k]) / len(all_ndcgs[k])
+        if collision_aware_eval:
+            for metric_name, metric_values in aware_metric_sums.items():
+                for metric_key, metric_sum in metric_values.items():
+                    metrics[f"{metric_name}{metric_key}"] = metric_sum / aware_sample_count
         model.train()
         return metrics
+
+    if eval_only:
+        valid_metrics = evaluate(valid_loader, desc="Valid (Eval only)")
+        test_metrics = evaluate(test_loader, desc="Test (Eval only)")
+        logger.info(f"Eval-only Valid: {valid_metrics}")
+        logger.info(f"Eval-only Test: {test_metrics}")
+        if wandb_logging:
+            wandb.log({f"eval/valid_{k}": v for k, v in valid_metrics.items()})
+            wandb.log({f"eval/test_{k}": v for k, v in test_metrics.items()})
+            wandb.finish()
+        return {"valid": valid_metrics, "test": test_metrics}
 
     # Training loop
     for epoch in range(epochs):

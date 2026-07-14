@@ -1,0 +1,62 @@
+# TIGER collision-disambiguation experiment for Amazon datasets.
+# Uses the same RQ-VAE checkpoint and TIGER architecture as tiger.gin, while
+# extending each item representation with a fourth, group-local suffix token.
+
+include "config/base.gin"
+
+import genrec.data.amazon
+import genrec.models.tiger
+
+# Training settings
+train.epochs=200
+train.learning_rate=1e-4
+train.weight_decay=0.0
+train.batch_size=256
+train.infer_batch_size=96
+train.beam_size=30
+train.early_stop_patience=10
+train.eval_test_every_epoch=2
+
+# Model architecture
+train.num_layers=4
+train.num_decoder_layers=4
+train.d_model=128
+train.d_ff=1024
+train.num_heads=6
+train.d_kv=64
+train.dropout_rate=0.1
+train.feed_forward_proj='relu'
+
+# Four tokens per item: three RQ-VAE codes plus one disambiguation suffix.
+train.codebook_size=256
+train.sem_id_dim=4
+train.max_seq_len=50
+
+# Dataset
+train.dataset=@AmazonSeqDataset
+train.dataset_folder="dataset/amazon"
+AmazonSeqDataset.split="{split}"
+AmazonSeqDataset.encoder_model_name=%MODEL_HUB_SENTENCE_T5_XL
+AmazonSeqDataset.add_disambiguation=True
+
+# RQ-VAE config must match the pretrained tokenizer.
+AmazonSeqDataset.rqvae_input_dim=768
+AmazonSeqDataset.rqvae_embed_dim=32
+AmazonSeqDataset.rqvae_hidden_dims=[512, 256, 128, 64]
+AmazonSeqDataset.rqvae_codebook_size=256
+AmazonSeqDataset.rqvae_n_layers=3
+
+train.pretrained_rqvae_path="./out/tiger/amazon/{split}/rqvae/checkpoint_epoch_4999.pt"
+
+# Keep experiment artifacts separate from the 3-token baseline.
+train.save_dir_root="out/tiger/amazon/{split}_disambiguation/"
+
+# Report strict item metrics with a train-only popularity tie-break as a
+# diagnostic. Because the fourth token is injective, valid generated IDs should
+# already map to exactly one item.
+train.collision_aware_eval=True
+train.collision_tie_break='train_popularity'
+
+train.wandb_logging=True
+train.wandb_project="tiger_{split}_disambiguation"
+train.wandb_log_interval=10

@@ -15,7 +15,7 @@ import gin
 from torch.utils.data import Dataset
 from sentence_transformers import SentenceTransformer
 from tqdm import tqdm
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -301,6 +301,7 @@ class AmazonSeqDataset(Dataset):
         self.train_test_split = train_test_split
         self._max_seq_len = max_seq_len
         self.add_disambiguation = add_disambiguation
+        self.rqvae_codebook_size = rqvae_codebook_size
 
         # Replace {split} placeholder in rqvae path
         pretrained_rqvae_path = pretrained_rqvae_path.format(split=self.split)
@@ -331,7 +332,13 @@ class AmazonSeqDataset(Dataset):
         rqvae.eval()
 
         with torch.no_grad():
-            self.sem_ids_list = rqvae.get_semantic_ids(self.item_embeddings).sem_ids.tolist()
+            self.base_sem_ids_list = rqvae.get_semantic_ids(
+                self.item_embeddings
+            ).sem_ids.tolist()
+
+        # Keep both representations so collision analysis can always refer to
+        # the original RQ-VAE IDs, even when a disambiguation suffix is enabled.
+        self.sem_ids_list = [list(codes) for codes in self.base_sem_ids_list]
 
         # Add disambiguation suffix to handle collisions (optional)
         if self.add_disambiguation:
@@ -360,6 +367,14 @@ class AmazonSeqDataset(Dataset):
         collision_count = sum(1 for items in code_to_items.values() if len(items) > 1)
         collision_items = sum(len(items) for items in code_to_items.values() if len(items) > 1)
         max_collision = max(len(items) for items in code_to_items.values())
+
+        if max_collision > self.rqvae_codebook_size:
+            raise ValueError(
+                "Disambiguation suffix exceeds the current token block: "
+                f"max collision group size is {max_collision}, but codebook_size "
+                f"is {self.rqvae_codebook_size}. Use a separate suffix vocabulary "
+                "instead of wrapping suffix values."
+            )
 
         logger.info(f"Semantic ID collisions: {collision_count} groups, {collision_items} items affected, max group size: {max_collision}")
 
@@ -491,12 +506,17 @@ class AmazonSeqDataset(Dataset):
             if item_id < len(self.sem_ids_list):
                 item_sem_ids.extend(self.sem_ids_list[item_id])
 
-        target_sem_ids = self.sem_ids_list[target_item] if target_item < len(self.sem_ids_list) else [0, 0, 0]
+        if target_item < len(self.sem_ids_list):
+            target_sem_ids = self.sem_ids_list[target_item]
+        else:
+            sem_id_dim = len(self.sem_ids_list[0]) if self.sem_ids_list else 0
+            target_sem_ids = [0] * sem_id_dim
 
         return SeqData(
             user_id=user_id,
             item_ids=item_sem_ids,
             target_ids=target_sem_ids,
+            target_item_id=target_item,
         )
 
 

@@ -1,0 +1,415 @@
+{
+  "split": "beauty",
+  "checkpoint": "out/tiger/amazon/beauty/rqvae/checkpoint_epoch_4999.pt",
+  "catalog": {
+    "total_item_count": 12101,
+    "unique_sid_count": 11342,
+    "duplicate_excess_item_count": 759,
+    "collision_rate": 0.06272208908354682,
+    "collision_group_count": 574,
+    "affected_item_count": 1333,
+    "affected_item_rate": 0.1101561854392199,
+    "max_collision_group_size": 27,
+    "collision_group_size_histogram": {
+      "2": 482,
+      "3": 66,
+      "4": 16,
+      "5": 2,
+      "6": 2,
+      "8": 2,
+      "12": 1,
+      "15": 2,
+      "27": 1
+    }
+  },
+  "item_alignment": {
+    "raw_unique_item_count": 12101,
+    "embedding_row_count": 12101,
+    "parquet_path": "dataset/amazon/processed/beauty/item_emb_sentence-t5-xl.parquet",
+    "has_item_id_column": true,
+    "item_id_column_is_contiguous": true,
+    "raw_and_embedding_counts_match": true,
+    "safe_for_row_index_mapping": true
+  },
+  "target_exposure": {
+    "train": {
+      "sample_count": 131413,
+      "valid_sample_count": 131413,
+      "invalid_target_count": 0,
+      "collision_sample_count": 15841,
+      "collision_sample_rate": 0.1205436296256839,
+      "unique_target_item_count": 12042,
+      "collision_unique_target_item_count": 1327,
+      "collision_unique_target_item_rate": 0.11019764158777612
+    },
+    "valid": {
+      "sample_count": 22363,
+      "valid_sample_count": 22363,
+      "invalid_target_count": 0,
+      "collision_sample_count": 2616,
+      "collision_sample_rate": 0.11697893842507713,
+      "unique_target_item_count": 8351,
+      "collision_unique_target_item_count": 966,
+      "collision_unique_target_item_rate": 0.11567476948868399
+    },
+    "test": {
+      "sample_count": 22363,
+      "valid_sample_count": 22363,
+      "invalid_target_count": 0,
+      "collision_sample_count": 2302,
+      "collision_sample_rate": 0.10293788847650136,
+      "unique_target_item_count": 7978,
+      "collision_unique_target_item_count": 887,
+      "collision_unique_target_item_rate": 0.11118074705439959
+    }
+  },
+  "largest_collision_groups": [
+    {
+      "semantic_id": [
+        53,
+        85,
+        188
+      ],
+      "item_ids": [
+        6448,
+        6459,
+        6460,
+        6461,
+        6462,
+        6466,
+        6467,
+        6469,
+        6470,
+        6473,
+        6475,
+        6476,
+        6477,
+        6478,
+        6480,
+        6483,
+        6484,
+        6485,
+        6486,
+        6488,
+        6613,
+        6615,
+        6616,
+        7477,
+        7483,
+        7616,
+        7633
+      ],
+      "size": 27
+    },
+    {
+      "semantic_id": [
+        96,
+        191,
+        188
+      ],
+      "item_ids": [
+        82,
+        2693,
+        4108,
+        4124,
+        5434,
+        5435,
+        5638,
+        5739,
+        6078,
+        6662,
+        6802,
+        7807,
+        7811,
+        7817,
+        10369
+      ],
+      "size": 15
+    },
+    {
+      "semantic_id": [
+        47,
+        135,
+        148
+      ],
+      "item_ids": [
+        8879,
+        8881,
+        8882,
+        8883,
+        8884,
+        8885,
+        8887,
+        8888,
+        8889,
+        8890,
+        8891,
+        8892,
+        8893,
+        8894,
+        9055
+      ],
+      "size": 15
+    },
+    {
+      "semantic_id": [
+        238,
+        131,
+        188
+      ],
+      "item_ids": [
+        2467,
+        8190,
+        8191,
+        9897,
+        10295,
+        10584,
+        10587,
+        10588,
+        10589,
+        10736,
+        10987,
+        11122
+      ],
+      "size": 12
+    },
+    {
+      "semantic_id": [
+        238,
+        37,
+        188
+      ],
+      "item_ids": [
+        544,
+        5601,
+        7173,
+        8822,
+        9138,
+        9579,
+        9877,
+        9879
+      ],
+      "size": 8
+    },
+    {
+      "semantic_id": [
+        226,
+        207,
+        90
+      ],
+      "item_ids": [
+        2656,
+        2658,
+        3314,
+        4173,
+        5362,
+        5363,
+        5514,
+        8902
+      ],
+      "size": 8
+    },
+    {
+      "semantic_id": [
+        238,
+        37,
+        117
+      ],
+      "item_ids": [
+        1122,
+        2187,
+        5648,
+        6105,
+        7175,
+        8007
+      ],
+      "size": 6
+    },
+    {
+      "semantic_id": [
+        238,
+        202,
+        188
+      ],
+      "item_ids": [
+        7623,
+        7624,
+        7626,
+        11071,
+        11073,
+        11515
+      ],
+      "size": 6
+    },
+    {
+      "semantic_id": [
+        49,
+        85,
+        188
+      ],
+      "item_ids": [
+        1505,
+        1776,
+        8909,
+        8911,
+        11486
+      ],
+      "size": 5
+    },
+    {
+      "semantic_id": [
+        113,
+        42,
+        59
+      ],
+      "item_ids": [
+        3895,
+        6604,
+        6605,
+        6608,
+        6610
+      ],
+      "size": 5
+    },
+    {
+      "semantic_id": [
+        179,
+        166,
+        248
+      ],
+      "item_ids": [
+        258,
+        3645,
+        4851,
+        7701
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        2,
+        91,
+        19
+      ],
+      "item_ids": [
+        802,
+        812,
+        2837,
+        7241
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        2,
+        241,
+        13
+      ],
+      "item_ids": [
+        809,
+        6632,
+        9044,
+        10259
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        23,
+        76,
+        47
+      ],
+      "item_ids": [
+        1049,
+        2540,
+        4001,
+        6646
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        45,
+        37,
+        1
+      ],
+      "item_ids": [
+        1333,
+        3589,
+        3591,
+        11035
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        49,
+        85,
+        90
+      ],
+      "item_ids": [
+        1782,
+        3572,
+        9302,
+        10237
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        49,
+        24,
+        188
+      ],
+      "item_ids": [
+        1918,
+        5282,
+        7145,
+        8104
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        24,
+        175,
+        28
+      ],
+      "item_ids": [
+        3579,
+        8282,
+        8292,
+        8855
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        160,
+        236,
+        229
+      ],
+      "item_ids": [
+        3702,
+        3708,
+        6643,
+        9400
+      ],
+      "size": 4
+    },
+    {
+      "semantic_id": [
+        113,
+        120,
+        148
+      ],
+      "item_ids": [
+        3904,
+        8989,
+        9111,
+        11367
+      ],
+      "size": 4
+    }
+  ]
+}

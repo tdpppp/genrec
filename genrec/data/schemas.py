@@ -13,6 +13,9 @@ class SeqData(NamedTuple):
     user_id: int
     item_ids: List[int]
     target_ids: List[int]
+    # Raw catalog item id. Optional for backward compatibility with datasets
+    # that only expose semantic-ID targets.
+    target_item_id: int = -1
 
 class SeqBatch(NamedTuple):
     """
